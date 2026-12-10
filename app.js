@@ -625,7 +625,54 @@ function memberValues() {
   };
 }
 
-async function generateOne(fileName, values) {
+
+// Signing dates use the Brisbane calendar date at generation. Only member declaration
+// dates are filled; employer-use and historical application dates remain untouched.
+const SIGN_DATE_FIELDS = Object.freeze({
+  "i-want-my-super-paid-into-media-super.pdf": ["Signature date DD", "Signature date MM", "Signature date YY"],
+  "investment-choice.pdf": ["Member day", "Member month", "Member year"],
+  "salary-sacrifice.pdf": ["Member declaration date DD", "Member declaration date MM", "Member declaration date YY"]
+});
+// Coordinates are in PDF points, measured on the current A4 forms. These PDFs
+// print the signing date boxes but do not expose AcroForm fields for them.
+const SIGN_DATE_OVERLAYS = Object.freeze({
+  "binding-death-nomination.pdf": { page: 3, x: 401, y: 477 },
+  "i-want-insurance-cover.pdf": { page: 1, x: 394, y: 196 },
+  "change-my-insurance-industry-super.pdf": { page: 7, x: 394, y: 170 },
+  "application-increase-cover-due-to-life-event.pdf": { page: 3, x: 400, y: 196 },
+  "application-transfer-existing-insurance-cover.pdf": { page: 3, x: 397, y: 162 },
+  "change-of-details.pdf": { page: 3, x: 394, y: 200 },
+  "join-industry.pdf": { page: 3, x: 391, y: 425 },
+  "combine-your-super.pdf": { page: 6, x: 394, y: 260 },
+  "super-withdrawal-form.pdf": { page: 5, x: 394, y: 562 }
+});
+function signingDate() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Brisbane", day: "2-digit", month: "2-digit", year: "numeric"
+  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  return [parts.day, parts.month, parts.year.slice(-2)];
+}
+async function addSigningDate(pdf, fileName, dateParts) {
+  const fields = SIGN_DATE_FIELDS[fileName];
+  if (fields) {
+    const form = pdf.getForm();
+    fields.forEach((name, i) => form.getTextField(name).setText(dateParts[i]));
+    form.updateFieldAppearances();
+    return;
+  }
+  const placement = SIGN_DATE_OVERLAYS[fileName];
+  if (!placement) return;
+  const page = pdf.getPages()[placement.page];
+  const font = await pdf.embedFont(PDFLib.StandardFonts.Helvetica);
+  const digits = (dateParts[0] + dateParts[1] + dateParts[2]).split("");
+  [0, 14, 36, 50, 98, 112].forEach((offset, i) => {
+    const x = placement.x + offset;
+    page.drawRectangle({ x, y: placement.y - 2, width: 12, height: 12, color: PDFLib.rgb(1, 1, 1) });
+    page.drawText(digits[i], { x: x + 4, y: placement.y, size: 8.5, font, color: PDFLib.rgb(0, 0, 0) });
+  });
+}
+
+async function generateOne(fileName, values, dateParts = signingDate()) {
   const response = await fetch(BASE_DATA_URL + fileName);
   if (!response.ok) throw new Error("PDF unavailable: " + fileName);
   const pdf = await PDFLib.PDFDocument.load(await response.arrayBuffer());
@@ -637,6 +684,7 @@ async function generateOne(fileName, values) {
     field.setText(key === "eml" ? text : text.toUpperCase());
   }
   form.updateFieldAppearances();
+  await addSigningDate(pdf, fileName, dateParts);
   for (const [fieldName,key] of Object.entries(FORM_CHOICES[fileName] || {})) {
     if (values[key]) selectWidgetChoice(form.getCheckBox(fieldName),values[key]);
   }
@@ -649,12 +697,13 @@ async function runBatchProcessing() {
   const status = document.getElementById("status");
   if (!selected.length) { status.textContent = "Select at least one form."; return; }
   const values = memberValues();
+  const dateParts = signingDate();
   let completed = 0;
   const failed = [];
   for (const fileName of selected) {
     try {
       status.textContent = "Preparing " + FORM_TITLES[fileName] + "...";
-      const bytes = await generateOne(fileName,values);
+      const bytes = await generateOne(fileName,values,dateParts);
       const url = URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
       const link = document.createElement("a");
       link.href = url;
