@@ -1,3 +1,294 @@
+const BASE_DATA_URL = "./forms/MEDIA/";
+const FORM_TITLES = Object.freeze({
+  "i-want-my-super-paid-into-media-super.pdf": "i want my super paid into media super",
+  "binding-death-nomination.pdf": "binding death nomination",
+  "i-want-insurance-cover.pdf": "i want insurance cover",
+  "change-my-insurance-industry-super.pdf": "change my insurance industry super",
+  "application-increase-cover-due-to-life-event.pdf": "application increase cover due to life event",
+  "application-transfer-existing-insurance-cover.pdf": "application transfer existing insurance cover",
+  "investment-choice.pdf": "investment choice",
+  "change-of-details.pdf": "change of details",
+  "salary-sacrifice.pdf": "salary sacrifice",
+  "join-industry.pdf": "join industry",
+  "combine-your-super.pdf": "combine your super",
+  "super-withdrawal-form.pdf": "super withdrawal form"
+});
+const FORM_MAPS = Object.freeze({
+  "i-want-my-super-paid-into-media-super.pdf": {
+    "Member number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "TFN1": "tfn1",
+    "TFN2": "tfn2",
+    "TFN3": "tfn3"
+  },
+  "binding-death-nomination.pdf": {
+    "Member number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "mobile": "mob",
+    "Email address": "eml",
+    "Street Name": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc"
+  },
+  "i-want-insurance-cover.pdf": {
+    "Member number": "m",
+    "First names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "Mobile": "mob",
+    "Email address": "eml",
+    "Street name": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "Postal Street name": "postalAddr",
+    "Postal Suburb/town": "postalSub",
+    "Postal State": "postalSt",
+    "Postal Postcode": "postalPc"
+  },
+  "change-my-insurance-industry-super.pdf": {
+    "Member Number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "mobile1": "mob",
+    "Email address": "eml",
+    "Street Number": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "Suburb/town 2": "postalSub",
+    "State 2": "postalSt",
+    "Postcode 2": "postalPc",
+    "Street Number 2": "postalAddr"
+  },
+  "application-increase-cover-due-to-life-event.pdf": {
+    "Media Super member number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "mobile1": "mob",
+    "Email address": "eml",
+    "Street Number": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "Postal Street Number": "postalAddr",
+    "Postal Suburb/town": "postalSub",
+    "Postal State": "postalSt",
+    "Postal Postcode": "postalPc"
+  },
+  "application-transfer-existing-insurance-cover.pdf": {
+    "Media Super member number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "mobile1": "mob",
+    "Email address": "eml",
+    "Street Number": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "Suburb/town 2": "postalSub",
+    "State 2": "postalSt",
+    "Postcode 2": "postalPc",
+    "Street Number 2": "postalAddr"
+  },
+  "investment-choice.pdf": {
+    "Member Number": "m",
+    "First name": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "Telephone mobile": "mob",
+    "Email address": "eml",
+    "street name": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "street name postal": "postalAddr",
+    "Suburb/town postal": "postalSub",
+    "State postal": "postalSt",
+    "Postcode postal": "postalPc"
+  },
+  "change-of-details.pdf": {
+    "Cbus member number": "m",
+    "First names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Residential address": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "TFN1": "tfn1",
+    "TFN2": "tfn2",
+    "TFN3": "tfn3"
+  },
+  "salary-sacrifice.pdf": {
+    "Cbus member number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Residential address": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "Postal address if different": "postalAddr",
+    "Suburb/town 2": "postalSub",
+    "State 2": "postalSt",
+    "Postcode 2": "postalPc"
+  },
+  "join-industry.pdf": {
+    "MEMBER number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "mobile1": "mob",
+    "Email address": "eml",
+    "Street Number and Name": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "Postal address street": "postalAddr",
+    "Postal Suburb/town": "postalSub",
+    "Postal State": "postalSt",
+    "Postal Postcode": "postalPc",
+    "TFN1": "tfn1",
+    "TFN2": "tfn2",
+    "TFN3": "tfn3"
+  },
+  "combine-your-super.pdf": {
+    "Combine Form Membership or acount number": "m",
+    "Given names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "mobile1": "mob",
+    "Email Address": "eml",
+    "Street Number": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "TFN1": "tfn1",
+    "TFN2": "tfn2",
+    "TFN3": "tfn3"
+  },
+  "super-withdrawal-form.pdf": {
+    "Member number": "m",
+    "First names": "gn",
+    "Family name": "fn",
+    "Date of birth day": "dobD",
+    "Date of birth month": "dobM",
+    "Date of birth year": "dobY",
+    "Telephone home": "homeArea",
+    "Telephone home1": "homeFirst",
+    "Telephone home2": "homeLast",
+    "Telephone mobile": "mob",
+    "Email address": "eml",
+    "Street Number": "addr",
+    "Suburb/town": "sub",
+    "State": "st",
+    "Postcode": "pc",
+    "Postal Address if different": "postalAddr",
+    "Suburb/town 2": "postalSub",
+    "State 2": "postalSt",
+    "Postcode 2": "postalPc",
+    "TFN1": "tfn1",
+    "TFN2": "tfn2",
+    "TFN3": "tfn3"
+  }
+});
+const FORM_CHOICES = Object.freeze({
+  "i-want-my-super-paid-into-media-super.pdf": {
+    "Title": "title"
+  },
+  "binding-death-nomination.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "i-want-insurance-cover.pdf": {},
+  "change-my-insurance-industry-super.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "application-increase-cover-due-to-life-event.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "application-transfer-existing-insurance-cover.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "investment-choice.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "change-of-details.pdf": {
+    "Gender": "gender"
+  },
+  "salary-sacrifice.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "join-industry.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "combine-your-super.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  },
+  "super-withdrawal-form.pdf": {
+    "Title": "title",
+    "Gender": "gender"
+  }
+});
     // Toggle panel view helper
     function switchInputMode(mode) {
         const manualBtn = document.getElementById('mode-manual');
@@ -297,10 +588,90 @@
         }
     }
 
+
+function selectWidgetChoice(field, wanted) {
+  if (!(field instanceof PDFLib.PDFCheckBox) || !wanted) return;
+  const widgets = field.acroField.getWidgets();
+  const selected = widgets.find(widget => widget.getOnValue()?.decodeText().toLowerCase() === wanted.toLowerCase())?.getOnValue();
+  if (!selected) throw new Error("Choice unavailable in " + field.getName());
+  const off = PDFLib.PDFName.of("Off");
+  for (const widget of widgets) {
+    const state = widget.getOnValue()?.decodeText().toLowerCase() === wanted.toLowerCase() ? selected : off;
+    widget.setAppearanceState(state);
+    widget.dict.set(PDFLib.PDFName.of("AS"), state);
+  }
+  try { field.acroField.setValue(selected); } catch (_) {}
+  field.acroField.dict.set(PDFLib.PDFName.of("V"), selected);
+}
+
+function memberValues() {
+  const value = id => document.getElementById(id).value.trim();
+  const date = value("dob").split("-");
+  const home = value("tel_home").replace(/\D/g, "");
+  const tfn = value("tfn").replace(/\D/g, "");
+  return {
+    m:value("m_no"),gn:value("gn"),fn:value("fn"),title:value("title"),gender:value("gender"),
+    dobD:date[2] || "",dobM:date[1] || "",dobY:date[0] || "",
+    homeArea:home.length === 10 ? home.slice(0,2) : "",
+    homeFirst:home.length === 10 ? home.slice(2,6) : home.length === 8 ? home.slice(0,4) : "",
+    homeLast:home.length === 10 ? home.slice(6) : home.length === 8 ? home.slice(4) : "",
+    mob:value("mob").replace(/\D/g, ""),eml:value("eml"),
+    addr:value("addr"),sub:value("sub"),st:value("st"),pc:value("pc"),
+    postalAddr:value("postal_addr"),postalSub:value("postal_sub"),
+    postalSt:value("postal_st"),postalPc:value("postal_pc"),
+    tfn1:tfn.length === 9 ? tfn.slice(0,3) : "",
+    tfn2:tfn.length === 9 ? tfn.slice(3,6) : "",
+    tfn3:tfn.length === 9 ? tfn.slice(6) : ""
+  };
+}
+
+async function generateOne(fileName, values) {
+  const response = await fetch(BASE_DATA_URL + fileName);
+  if (!response.ok) throw new Error("PDF unavailable: " + fileName);
+  const pdf = await PDFLib.PDFDocument.load(await response.arrayBuffer());
+  const form = pdf.getForm();
+  for (const [fieldName, key] of Object.entries(FORM_MAPS[fileName])) {
+    const text = values[key];
+    if (!text) continue;
+    const field = form.getTextField(fieldName);
+    field.setText(key === "eml" ? text : text.toUpperCase());
+  }
+  form.updateFieldAppearances();
+  for (const [fieldName,key] of Object.entries(FORM_CHOICES[fileName] || {})) {
+    if (values[key]) selectWidgetChoice(form.getCheckBox(fieldName),values[key]);
+  }
+  if (form.acroForm) form.acroForm.dict.set(PDFLib.PDFName.of("NeedAppearances"),PDFLib.PDFBool.False);
+  return pdf.save();
+}
+
+async function runBatchProcessing() {
+  const selected = [...document.querySelectorAll('#formList input:checked')].map(item => item.value);
+  const status = document.getElementById("status");
+  if (!selected.length) { status.textContent = "Select at least one form."; return; }
+  const values = memberValues();
+  let completed = 0;
+  const failed = [];
+  for (const fileName of selected) {
+    try {
+      status.textContent = "Preparing " + FORM_TITLES[fileName] + "...";
+      const bytes = await generateOne(fileName,values);
+      const url = URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = [values.m,[values.gn,values.fn].filter(Boolean).join(" "),FORM_TITLES[fileName]].filter(Boolean).join(" - ") + ".pdf";
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url),60000);
+      completed++;
+    } catch (error) { failed.push(FORM_TITLES[fileName] + ": " + error.message); }
+  }
+  status.style.color = failed.length ? "#9a6700" : "var(--cbus)";
+  status.textContent = completed + " form(s) generated." + (failed.length ? " Failed: " + failed.join("; ") : "");
+}
 document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("mode-manual").addEventListener("click", () => switchInputMode("manual"));
   document.getElementById("mode-import").addEventListener("click", () => switchInputMode("import"));
   document.getElementById("parse-data").addEventListener("click", parsePastedText);
   document.getElementById("clear-fields").addEventListener("click", clearAllFields);
   document.getElementById("clear-fields-bottom").addEventListener("click", clearAllFields);
+  document.getElementById("generate-forms").addEventListener("click", runBatchProcessing);
 });
