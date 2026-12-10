@@ -1,18 +1,3 @@
-const BASE_DATA_URL = "./forms/MEDIA/";
-const documentTitles = Object.freeze({
-  "i-want-my-super-paid-into-media-super.pdf": "Choice of Fund",
-  "change-of-details.pdf": "Change of Details",
-  "salary-sacrifice.pdf": "Salary Sacrifice",
-  "combine-your-super.pdf": "Combine Your Super",
-  "join-industry.pdf": "Join Industry",
-  "super-withdrawal-form.pdf": "Withdrawal Form",
-  "application-increase-cover-due-to-life-event.pdf": "Insurance Increase",
-  "i-want-insurance-cover.pdf": "Opt-in Insurance",
-  "change-my-insurance-industry-super.pdf": "Change Insurance",
-  "binding-death-nomination.pdf": "Binding Death Nomination",
-  "application-transfer-existing-insurance-cover.pdf": "Transfer Insurance",
-  "investment-choice.pdf": "Investment Choice"
-});
     // Toggle panel view helper
     function switchInputMode(mode) {
         const manualBtn = document.getElementById('mode-manual');
@@ -312,100 +297,10 @@ const documentTitles = Object.freeze({
         }
     }
 
-    async function runBatchProcessing() {
-        const selected = Array.from(document.querySelectorAll('#formList input:checked'));
-        if (selected.length === 0) return alert("Select forms first.");
-
-        const status = document.getElementById('status');
-        
-        const gn = document.getElementById('gn').value.trim();
-        const fn = document.getElementById('fn').value.trim();
-        const fullName = `${gn} ${fn}`.trim() || "Member";
-        const tfn = document.getElementById('tfn').value.replace(/\s/g, '');
-        const dobVal = document.getElementById('dob').value;
-        const [dobY, dobM, dobD] = dobVal ? dobVal.split('-') : ['', '', ''];
-
-        const now = new Date();
-        const curD = String(now.getDate()).padStart(2, '0');
-        const curM = String(now.getMonth() + 1).padStart(2, '0');
-        const curYYYY = String(now.getFullYear());
-        const curYY = curYYYY.substring(2);
-
-        const d = {
-            m: document.getElementById('m_no').value,
-            gn: gn, fn: fn, mob: document.getElementById('mob').value, eml: document.getElementById('eml').value,
-            addr: document.getElementById('addr').value, sub: document.getElementById('sub').value, st: document.getElementById('st').value, pc: document.getElementById('pc').value
-        };
-
-        try {
-            for (const item of selected) {
-                const fileName = item.value;
-                status.innerText = `Processing: ${fileName}...`;
-                
-                const response = await fetch(`${BASE_DATA_URL}${fileName}`);
-                if (!response.ok) throw new Error(`File ${fileName} not found.`);
-
-                const pdfDoc = await PDFLib.PDFDocument.load(await response.arrayBuffer());
-                const form = pdfDoc.getForm();
-
-                const masterMap = {
-                    'Given names': d.gn, 'First names': d.gn, 'First name': d.gn, 'Given Names': d.gn, '8138573-Given_Names': d.gn,
-                    'Family name': d.fn, 'Family Name': d.fn, '8138573-Family_Name': d.fn,
-                    'Member number': d.m, 'Member Number': d.m, 'MEMBER number': d.m, 
-                    'Media Super member number': d.m, 'Cbus member number': d.m, '8138573-member_number': d.m,
-                    'Date of birth day': dobD, 'Date of birth month': dobM, 'Date of birth year': dobY,
-                    '2B - Date of birth day': dobD, '2B - Date of birth month': dobM, '2B - Date of birth year': dobY,
-                    'Email address': d.eml, 'Email Address': d.eml, 'Telephone mobile': d.mob, 'mobile': d.mob, 'Mobile': d.mob,
-                    'Street Number': d.addr, 'Street Name': d.addr, 'Street name': d.addr, 'street name': d.addr, 
-                    'Residential address': d.addr, 'Street Number and Name': d.addr, 
-                    'Suburb/town': d.sub, 'State': d.st, 'Postcode': d.pc,
-                    'TFN1': tfn.substring(0,3), 'TFN2': tfn.substring(3,6), 'TFN3': tfn.substring(6,9),
-                    'Signature DD': curD, 'Signature MM': curM, 'Signature YY': curYY,
-                    'Member day': curD, 'Member month': curM, 'Member year': curYYYY,
-                    '12 form 1 sign DD': curD, '12 form 1 sign MM': curM, '12 form 1 sign YY': curYY,
-                    'decDD': curD, 'decMM': curM, 'decYYYY': curYYYY,
-                    'Declaration DD': curD, 'Declaration MM': curM, 'Declaration YY': curYY
-                };
-
-                Object.entries(masterMap).forEach(([k, v]) => {
-                    try { 
-                        const field = form.getTextField(k);
-                        field.setText(v); 
-                    } catch(e) {}
-                });
-
-                const pdfBytes = await pdfDoc.save();
-                
-                // Construct Filename: "Given Names Family Name original-filename.pdf"
-                const downloadName = `${d.m ? d.m + " - " : ""}${fullName} - ${documentTitles[fileName]}.pdf`;
-                
-                // Trigger individual download
-                downloadFile(pdfBytes, downloadName);
-            }
-
-            status.innerText = "✅ All files generated!";
-        } catch (err) {
-            status.style.color = "red";
-            status.innerText = `❌ Error: ${err.message}`;
-        }
-    }
-
-    function downloadFile(data, name) {
-        const blob = new Blob([data], { type: "application/pdf" });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = name;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(link.href);
-    }
-
 document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("mode-manual").addEventListener("click", () => switchInputMode("manual"));
   document.getElementById("mode-import").addEventListener("click", () => switchInputMode("import"));
   document.getElementById("parse-data").addEventListener("click", parsePastedText);
   document.getElementById("clear-fields").addEventListener("click", clearAllFields);
   document.getElementById("clear-fields-bottom").addEventListener("click", clearAllFields);
-  document.getElementById("generate-forms").addEventListener("click", runBatchProcessing);
 });
