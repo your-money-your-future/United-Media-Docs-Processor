@@ -1,0 +1,411 @@
+const BASE_DATA_URL = "./forms/MEDIA/";
+const documentTitles = Object.freeze({
+  "i-want-my-super-paid-into-media-super.pdf": "Choice of Fund",
+  "change-of-details.pdf": "Change of Details",
+  "salary-sacrifice.pdf": "Salary Sacrifice",
+  "combine-your-super.pdf": "Combine Your Super",
+  "join-industry.pdf": "Join Industry",
+  "super-withdrawal-form.pdf": "Withdrawal Form",
+  "application-increase-cover-due-to-life-event.pdf": "Insurance Increase",
+  "i-want-insurance-cover.pdf": "Opt-in Insurance",
+  "change-my-insurance-industry-super.pdf": "Change Insurance",
+  "binding-death-nomination.pdf": "Binding Death Nomination",
+  "application-transfer-existing-insurance-cover.pdf": "Transfer Insurance",
+  "investment-choice.pdf": "Investment Choice"
+});
+    // Toggle panel view helper
+    function switchInputMode(mode) {
+        const manualBtn = document.getElementById('mode-manual');
+        const importBtn = document.getElementById('mode-import');
+        const importPanel = document.getElementById('import-panel');
+        
+        if (mode === 'manual') {
+            manualBtn.classList.add('active');
+            importBtn.classList.remove('active');
+            importPanel.style.display = 'none';
+        } else {
+            importBtn.classList.add('active');
+            manualBtn.classList.remove('active');
+            importPanel.style.display = 'block';
+        }
+    }
+
+    // ---------- Salesforce paste parser (privacy-safe: no network calls) ----------
+    // Parser revision: v4-collapsed-address-boundary
+    // PDF checkbox revision: v7-acrobat-disable-needappearances
+    const SALESFORCE_FIELD_BOUNDARY = [
+        'Account Name', 'Preferred Name', 'Member Segment', 'Brand Identifier', 'Brand',
+        'Account Owner', 'Member Account Number', 'Member Number', 'Birthdate', 'Age',
+        'Date of Death', 'Gender', 'Email Opt Out', 'Direct Mail Opt Out', 'Email',
+        'Phone', 'Mobile', 'Occupation Code', 'Occupation Code 2',
+        'Referred to Cbus / IA Practice', 'Registered Address', 'Residential Address',
+        'Postal Address'
+    ];
+
+    function normalizeSalesforceText(text) {
+        return String(text || '')
+            .replace(/\r\n?/g, '\n')
+            .replace(/[\u00A0\u2007\u202F]/g, ' ')
+            .replace(/[ \t]+/g, ' ')
+            .trim();
+    }
+
+    function setValue(id, value) {
+        if (value === undefined || value === null) return false;
+        const clean = String(value).trim();
+        if (!clean) return false;
+        const el = document.getElementById(id);
+        if (!el) return false;
+        el.value = clean;
+        return true;
+    }
+
+    function normalizeAuPhone(value, kind) {
+        let digits = String(value || '').replace(/\D/g, '');
+        if (digits.startsWith('61') && (digits.length === 11 || digits.length === 10)) {
+            digits = '0' + digits.slice(2);
+        }
+        if (kind === 'mobile') return /^04\d{8}$/.test(digits) ? digits : '';
+        if (kind === 'landline') return /^0[2378]\d{8}$/.test(digits) ? digits : '';
+        return digits;
+    }
+
+    function parseDobToIso(value) {
+        const m = String(value || '').match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+        if (!m) return '';
+        const day = Number(m[1]);
+        const month = Number(m[2]);
+        const year = Number(m[3]);
+        const dt = new Date(year, month - 1, day);
+        // Reject rollovers such as 31/02/1989 rather than silently changing the date.
+        if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return '';
+        return `${String(year).padStart(4,'0')}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    }
+
+    function cleanAddressText(value) {
+        return String(value || '')
+            .replace(/\bAUSTRALIA\b/ig, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    // Resolves common Australian street / suburb / state / postcode structures.
+    function parseAddressBlock(blockText) {
+        if (!blockText) return null;
+
+        // Keep Salesforce line breaks for as long as possible. In the Salesforce UI the
+        // street is commonly on one line and suburb/state/postcode on the next.
+        const lines = String(blockText)
+            .replace(/\r\n?/g, '\n')
+            .split('\n')
+            .map(v => cleanAddressText(v))
+            .filter(Boolean);
+
+        const normalizedBlock = cleanAddressText(blockText);
+        if (!normalizedBlock) return null;
+
+        let state = '';
+        let postcode = '';
+        let suburb = '';
+        let streetAddr = '';
+
+        // First preference: preserve the line structure Salesforce gives us.
+        // Example:
+        //   12 Example Street
+        //   Brisbane QLD 4000
+        if (lines.length >= 2) {
+            const last = lines[lines.length - 1];
+            const locality = last.match(/^(.*?)\s+\b(QLD|NSW|VIC|WA|SA|TAS|ACT|NT)\s+(\d{4})\b$/i);
+            if (locality) {
+                suburb = locality[1].trim();
+                state = locality[2].toUpperCase();
+                postcode = locality[3];
+                streetAddr = lines.slice(0, -1).join(' ').trim();
+                if (streetAddr && suburb) return { streetAddr, suburb, state, postcode };
+            }
+        }
+
+        // Otherwise parse the flattened one-line form. Anchor state/postcode at the end
+        // and then split the street from the suburb using a broad Australian street-type list.
+        let beforeState = normalizedBlock;
+        const statePostcodeMatch = normalizedBlock.match(/\b(QLD|NSW|VIC|WA|SA|TAS|ACT|NT)\s+(\d{4})\b/i);
+        if (statePostcodeMatch) {
+            state = statePostcodeMatch[1].toUpperCase();
+            postcode = statePostcodeMatch[2];
+            beforeState = normalizedBlock.slice(0, statePostcodeMatch.index).trim();
+        }
+
+        const poBoxMatch = beforeState.match(/^(P\s*\.?O\s*\.?\s*Box|GPO\s*Box|Locked\s*Bag|Private\s*Bag)\s+([A-Z0-9-]+)\b/i);
+        if (poBoxMatch) {
+            const end = poBoxMatch[0].length;
+            streetAddr = beforeState.slice(0, end).trim();
+            suburb = beforeState.slice(end).trim();
+            return { streetAddr, suburb, state, postcode };
+        }
+
+        // Salesforce can remove every separator from copied rich-text addresses, e.g.
+        // "78 Randall RoadWYNNUM WEST QLD 4178". So the street suffix may be
+        // immediately followed by the first capital of the suburb.
+        const streetTypes = 'Alley|Ally|Arcade|Arc|Avenue|Ave|Boulevard|Bvd|Blvd|Brace|Br|Bypass|Bypa|Causeway|Cswy|Circuit|Cct|Close|Cl|Concourse|Con|Court|Ct|Crescent|Cres|Crest|Crst|Drive|Dr|Entrance|Ent|Esplanade|Esp|Expressway|Exp|Freeway|Fwy|Glade|Glde|Glen|Gln|Grove|Gr|Highway|Hwy|Lane|Ln|Link|Lk|Loop|Mall|Mews|Motorway|Mwy|Parade|Pde|Parkway|Pkwy|Passage|Psge|Place|Pl|Promenade|Prom|Quay|Qy|Ramble|Retreat|Rtt|Ridge|Rdge|Rise|Road|Rd|Square|Sq|Street|St|Terrace|Tce|Track|Trk|Trail|Trl|View|Vw|Walk|Way|Wharf|Whrf';
+
+        let suffixMatch = beforeState.match(new RegExp('\\\\b(' + streetTypes + ')\\\\b', 'i'));
+
+        // Collapsed Salesforce form: recognised street type directly followed by suburb.
+        if (!suffixMatch) {
+            suffixMatch = beforeState.match(new RegExp('\\\\b(' + streetTypes + ')(?=[A-Z])'));
+        }
+
+        if (suffixMatch) {
+            const end = suffixMatch.index + suffixMatch[0].length;
+            streetAddr = beforeState.slice(0, end).trim();
+            suburb = beforeState.slice(end).trim();
+        } else if (lines.length >= 2) {
+            // Line-based fallback for unusual street types.
+            streetAddr = lines[0];
+            suburb = lines.slice(1).join(' ')
+                .replace(/\b(QLD|NSW|VIC|WA|SA|TAS|ACT|NT)\s+\d{4}\b/i, '')
+                .trim();
+        } else {
+            // Do not invent a suburb boundary when Salesforce supplied an unknown one-line
+            // address. Keep the address intact rather than putting text in the wrong fields.
+            streetAddr = beforeState;
+        }
+
+        return { streetAddr, suburb, state, postcode };
+    }
+
+    function extractAddressSection(text, label, nextLabels) {
+        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*');
+        const next = nextLabels.map(v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')).join('|');
+        const re = new RegExp(escaped + '\\s*[:\\-]?\\s*([\\s\\S]*?)(?=' + next + '|$)', 'i');
+        const m = text.match(re);
+        return m ? m[1].trim() : '';
+    }
+
+    function parsePastedText() {
+        const rawText = normalizeSalesforceText(document.getElementById('paste-box').value || '');
+        if (!rawText) return;
+
+        const parsed = new Set();
+        const warnings = [];
+        const mark = (id, value) => { if (setValue(id, value)) parsed.add(id); };
+
+        // Account Name contains the Salesforce title. Capture it instead of discarding it.
+        const nameMatch = rawText.match(/Account\s*Name\s*[:\-]?\s*((?:(?:Mr|Mrs|Miss|Ms|Other)\.?\s+)?[\s\S]*?)(?=\s*(?:Preferred\s*Name|Member\s*Segment|Brand(?:\s*Identifier)?|Account\s*Owner|Member\s*Account\s*Number|Birthdate|Age|Date\s*of\s*Death|Gender|Email|Phone|Mobile|Occupation\s*Code|Registered\s*Address|Postal\s*Address|$))/i);
+        if (nameMatch) {
+            let fullName = nameMatch[1].replace(/\s+/g, ' ').trim();
+            const titleMatch = fullName.match(/^(Mr|Mrs|Miss|Ms|Other)\.?\b/i);
+            if (titleMatch) {
+                const title = titleMatch[1].replace(/^mr$/i, 'Mr').replace(/^mrs$/i, 'Mrs').replace(/^miss$/i, 'Miss').replace(/^ms$/i, 'Ms').replace(/^other$/i, 'Other');
+                mark('title', title);
+                fullName = fullName.slice(titleMatch[0].length).trim();
+            }
+            const parts = fullName.split(/\s+/).filter(Boolean);
+            if (parts.length > 1) {
+                mark('fn', parts.pop());
+                mark('gn', parts.join(' '));
+            } else if (parts.length === 1) {
+                mark('gn', parts[0]);
+            }
+        }
+
+        const genderMatch = rawText.match(/Gender\s*[:\-]?\s*(Male|Female)(?=\s*(?:Email\s*Opt\s*Out|Direct\s*Mail\s*Opt\s*out|Brand|Account|Member|Registered\s*Address|Postal\s*Address|Occupation\s*Code|$))/i);
+        if (genderMatch) mark('gender', /^male$/i.test(genderMatch[1]) ? 'Male' : 'Female');
+
+        const memberNoMatch = rawText.match(/(?:Member\s*Account\s*Number|Member\s*Number)\s*[:\-]?\s*(\d{5,15})/i);
+        if (memberNoMatch) mark('m_no', memberNoMatch[1]);
+
+        const birthdateMatch = rawText.match(/(?:Birthdate|Date\s*of\s*Birth)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{4})/i);
+        if (birthdateMatch) {
+            const iso = parseDobToIso(birthdateMatch[1]);
+            if (iso) mark('dob', iso); else warnings.push('DOB looked invalid and was not populated');
+        }
+
+        // Lazy domain match + Salesforce field-boundary lookahead prevents hotmail.comAge-style bleed.
+        const emailMatch = rawText.match(/Email\s*[:\-]?\s*([A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,24}?)(?=\s*(?:Age|Mobile|Phone|Home\s*Phone|Registered\s*Address|Residential\s*Address|Postal\s*Address|Tax\s*File\s*Number|TFN|Member|Brand|Preferred|Account|$))/i);
+        if (emailMatch) mark('eml', emailMatch[1]);
+        else {
+            const standaloneEmail = rawText.match(/\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,24}\b/i);
+            if (standaloneEmail) mark('eml', standaloneEmail[0]);
+        }
+
+        const mobileLabel = rawText.match(/Mobile(?:\s*Phone)?\s*[:\-]?\s*((?:\+?61|0)?[\d ()\-]{8,16})/i);
+        if (mobileLabel) {
+            const mobile = normalizeAuPhone(mobileLabel[1], 'mobile');
+            if (mobile) mark('mob', mobile);
+        }
+        if (!document.getElementById('mob').value) {
+            const m = rawText.match(/(?:\+?61[\s()-]*4|04)[\s()\-]*\d{2}[\s()\-]*\d{3}[\s()\-]*\d{3}/);
+            if (m) mark('mob', normalizeAuPhone(m[0], 'mobile'));
+        }
+
+        const homeLabel = rawText.match(/(?:Home\s*Phone|Telephone\s*Home|Phone)\s*[:\-]?\s*((?:\+?61|0)?[\d ()\-]{8,16})/i);
+        if (homeLabel) {
+            const home = normalizeAuPhone(homeLabel[1], 'landline');
+            if (home) mark('tel_home', home);
+        }
+
+        // TFN is manual-entry only. Salesforce pasted data never populates it.
+
+        const regBlock = extractAddressSection(rawText, 'Registered Address', ['Postal Address', 'Email', 'Phone', 'Mobile', 'Occupation Code', 'Occupation Code 2']);
+        const residentialBlock = regBlock || extractAddressSection(rawText, 'Residential Address', ['Postal Address', 'Email', 'Phone', 'Mobile', 'Occupation Code', 'Occupation Code 2']);
+        if (residentialBlock) {
+            const p = parseAddressBlock(residentialBlock);
+            if (p) {
+                mark('addr', p.streetAddr); mark('sub', p.suburb); mark('pc', p.postcode);
+                if (p.state) { document.getElementById('st').value = p.state; parsed.add('st'); }
+            }
+        }
+
+        const postalBlock = extractAddressSection(rawText, 'Postal Address', ['Email', 'Phone', 'Mobile', 'Occupation Code', 'Occupation Code 2']);
+        if (postalBlock) {
+            const p = parseAddressBlock(postalBlock);
+            if (p) {
+                mark('postal_addr', p.streetAddr); mark('postal_sub', p.suburb); mark('postal_pc', p.postcode);
+                if (p.state) { document.getElementById('postal_st').value = p.state; parsed.add('postal_st'); }
+            }
+        }
+
+        const status = document.getElementById('status');
+        const friendly = {
+            m_no:'member number', title:'title', gender:'gender', gn:'given name', fn:'family name', dob:'DOB', tfn:'TFN', mob:'mobile', tel_home:'home phone', eml:'email',
+            addr:'residential address', sub:'residential suburb', st:'residential state', pc:'residential postcode',
+            postal_addr:'postal address', postal_sub:'postal suburb', postal_st:'postal state', postal_pc:'postal postcode'
+        };
+        const found = Array.from(parsed).map(id => friendly[id] || id);
+        status.style.color = warnings.length ? '#9a6700' : 'var(--cbus)';
+        status.innerText = `Parsed ${found.length} fields${warnings.length ? ' — ' + warnings.join('; ') : '. Please review before generating.'}`;
+    }
+
+    function clearAllFields() {
+        const fieldsToClear = [
+            'm_no', 'title', 'gender', 'gn', 'fn', 'dob', 'tfn', 'mob', 'tel_home', 'eml',
+            'addr', 'sub', 'pc', 'postal_addr', 'postal_sub', 'postal_pc',
+        ];
+        fieldsToClear.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = "";
+        });
+        
+        const st = document.getElementById('st');
+        if (st) st.selectedIndex = 0;
+        
+        const postalSt = document.getElementById('postal_st');
+        if (postalSt) postalSt.selectedIndex = 0;
+        
+        const checkboxes = document.querySelectorAll('#formList input[type="checkbox"]');
+        checkboxes.forEach(cb => cb.checked = false);
+        
+        const status = document.getElementById('status');
+        if (status) {
+            status.style.color = "var(--cbus)";
+            status.innerText = "Ready.";
+        }
+        
+        const pasteBox = document.getElementById('paste-box');
+        if (pasteBox) pasteBox.value = "";
+        
+        const diagBox = document.getElementById('diagnostic-box');
+        if (diagBox) {
+            diagBox.style.display = "none";
+            diagBox.innerHTML = "";
+        }
+    }
+
+    async function runBatchProcessing() {
+        const selected = Array.from(document.querySelectorAll('#formList input:checked'));
+        if (selected.length === 0) return alert("Select forms first.");
+
+        const status = document.getElementById('status');
+        
+        const gn = document.getElementById('gn').value.trim();
+        const fn = document.getElementById('fn').value.trim();
+        const fullName = `${gn} ${fn}`.trim() || "Member";
+        const tfn = document.getElementById('tfn').value.replace(/\s/g, '');
+        const dobVal = document.getElementById('dob').value;
+        const [dobY, dobM, dobD] = dobVal ? dobVal.split('-') : ['', '', ''];
+
+        const now = new Date();
+        const curD = String(now.getDate()).padStart(2, '0');
+        const curM = String(now.getMonth() + 1).padStart(2, '0');
+        const curYYYY = String(now.getFullYear());
+        const curYY = curYYYY.substring(2);
+
+        const d = {
+            m: document.getElementById('m_no').value,
+            gn: gn, fn: fn, mob: document.getElementById('mob').value, eml: document.getElementById('eml').value,
+            addr: document.getElementById('addr').value, sub: document.getElementById('sub').value, st: document.getElementById('st').value, pc: document.getElementById('pc').value
+        };
+
+        try {
+            for (const item of selected) {
+                const fileName = item.value;
+                status.innerText = `Processing: ${fileName}...`;
+                
+                const response = await fetch(`${BASE_DATA_URL}${fileName}`);
+                if (!response.ok) throw new Error(`File ${fileName} not found.`);
+
+                const pdfDoc = await PDFLib.PDFDocument.load(await response.arrayBuffer());
+                const form = pdfDoc.getForm();
+
+                const masterMap = {
+                    'Given names': d.gn, 'First names': d.gn, 'First name': d.gn, 'Given Names': d.gn, '8138573-Given_Names': d.gn,
+                    'Family name': d.fn, 'Family Name': d.fn, '8138573-Family_Name': d.fn,
+                    'Member number': d.m, 'Member Number': d.m, 'MEMBER number': d.m, 
+                    'Media Super member number': d.m, 'Cbus member number': d.m, '8138573-member_number': d.m,
+                    'Date of birth day': dobD, 'Date of birth month': dobM, 'Date of birth year': dobY,
+                    '2B - Date of birth day': dobD, '2B - Date of birth month': dobM, '2B - Date of birth year': dobY,
+                    'Email address': d.eml, 'Email Address': d.eml, 'Telephone mobile': d.mob, 'mobile': d.mob, 'Mobile': d.mob,
+                    'Street Number': d.addr, 'Street Name': d.addr, 'Street name': d.addr, 'street name': d.addr, 
+                    'Residential address': d.addr, 'Street Number and Name': d.addr, 
+                    'Suburb/town': d.sub, 'State': d.st, 'Postcode': d.pc,
+                    'TFN1': tfn.substring(0,3), 'TFN2': tfn.substring(3,6), 'TFN3': tfn.substring(6,9),
+                    'Signature DD': curD, 'Signature MM': curM, 'Signature YY': curYY,
+                    'Member day': curD, 'Member month': curM, 'Member year': curYYYY,
+                    '12 form 1 sign DD': curD, '12 form 1 sign MM': curM, '12 form 1 sign YY': curYY,
+                    'decDD': curD, 'decMM': curM, 'decYYYY': curYYYY,
+                    'Declaration DD': curD, 'Declaration MM': curM, 'Declaration YY': curYY
+                };
+
+                Object.entries(masterMap).forEach(([k, v]) => {
+                    try { 
+                        const field = form.getTextField(k);
+                        field.setText(v); 
+                    } catch(e) {}
+                });
+
+                const pdfBytes = await pdfDoc.save();
+                
+                // Construct Filename: "Given Names Family Name original-filename.pdf"
+                const downloadName = `${d.m ? d.m + " - " : ""}${fullName} - ${documentTitles[fileName]}.pdf`;
+                
+                // Trigger individual download
+                downloadFile(pdfBytes, downloadName);
+            }
+
+            status.innerText = "✅ All files generated!";
+        } catch (err) {
+            status.style.color = "red";
+            status.innerText = `❌ Error: ${err.message}`;
+        }
+    }
+
+    function downloadFile(data, name) {
+        const blob = new Blob([data], { type: "application/pdf" });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(link.href);
+    }
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("mode-manual").addEventListener("click", () => switchInputMode("manual"));
+  document.getElementById("mode-import").addEventListener("click", () => switchInputMode("import"));
+  document.getElementById("parse-data").addEventListener("click", parsePastedText);
+  document.getElementById("clear-fields").addEventListener("click", clearAllFields);
+  document.getElementById("clear-fields-bottom").addEventListener("click", clearAllFields);
+  document.getElementById("generate-forms").addEventListener("click", runBatchProcessing);
+});
